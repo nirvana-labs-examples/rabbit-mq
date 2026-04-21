@@ -1,0 +1,91 @@
+---
+- name: Configure RabbitMQ Server
+  hosts: rabbitmq
+  become: true
+  vars:
+    rabbitmq_admin_user: "{{ lookup('env', 'RABBITMQ_ADMIN_USER') | default('admin', true) }}"
+    rabbitmq_admin_pass: "{{ lookup('env', 'RABBITMQ_ADMIN_PASS') | default('admin123', true) }}"
+
+  tasks:
+    - name: Wait for system to be ready
+      wait_for_connection:
+        timeout: 300
+
+    - name: Wait for apt lock to be released
+      shell: while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+      changed_when: false
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install RabbitMQ from Ubuntu repository
+      apt:
+        name:
+          - rabbitmq-server
+        state: present
+
+    - name: Enable RabbitMQ management plugin
+      shell: rabbitmq-plugins enable rabbitmq_management
+      register: plugin_result
+      changed_when: "'enabled' in plugin_result.stdout"
+
+    - name: Start and enable RabbitMQ service
+      systemd:
+        name: rabbitmq-server
+        state: started
+        enabled: yes
+
+    - name: Wait for RabbitMQ to be ready
+      wait_for:
+        port: 5672
+        delay: 5
+        timeout: 60
+
+    - name: Remove default guest user
+      shell: rabbitmqctl delete_user guest
+      register: delete_guest
+      changed_when: delete_guest.rc == 0
+      failed_when: false
+
+    - name: Check if admin user exists
+      shell: rabbitmqctl list_users | grep -q "^{{ rabbitmq_admin_user }}"
+      register: admin_exists
+      changed_when: false
+      failed_when: false
+
+    - name: Create admin user
+      shell: rabbitmqctl add_user {{ rabbitmq_admin_user }} {{ rabbitmq_admin_pass }}
+      when: admin_exists.rc != 0
+
+    - name: Set admin user tags
+      shell: rabbitmqctl set_user_tags {{ rabbitmq_admin_user }} administrator
+
+    - name: Set admin user permissions
+      shell: rabbitmqctl set_permissions -p / {{ rabbitmq_admin_user }} ".*" ".*" ".*"
+
+    - name: Restart RabbitMQ to apply changes
+      systemd:
+        name: rabbitmq-server
+        state: restarted
+
+    - name: Wait for Management UI to be ready
+      wait_for:
+        port: 15672
+        delay: 5
+        timeout: 60
+
+    - name: Get RabbitMQ version
+      shell: rabbitmqctl version
+      register: rabbitmq_version
+      changed_when: false
+
+    - name: Display connection info
+      debug:
+        msg:
+          - "RabbitMQ is ready!"
+          - "Version: {{ rabbitmq_version.stdout }}"
+          - "Management UI: http://{{ ansible_host }}:15672"
+          - "AMQP URL: amqp://{{ ansible_host }}:5672"
+          - "Username: {{ rabbitmq_admin_user }}"
