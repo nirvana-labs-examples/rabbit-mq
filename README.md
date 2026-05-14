@@ -204,3 +204,7 @@ terraform destroy
 - [RabbitMQ Documentation](https://www.rabbitmq.com/documentation.html)
 - [RabbitMQ Management Plugin](https://www.rabbitmq.com/management.html)
 - [Nirvana Labs Documentation](https://docs.nirvanalabs.io)
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE.md).
